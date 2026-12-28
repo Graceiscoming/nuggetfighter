@@ -1,0 +1,16 @@
+# Godot cache
+game/.godot/
+
+# Built game (too large for git)
+build/
+
+# Local copies of Godot and Blender
+tools/godot/
+tools/blender/
+tools/blender_dl/
+
+# Concept images, not used by the game
+img/
+
+__pycache__/
+*.pyc
