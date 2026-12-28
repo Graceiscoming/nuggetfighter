@@ -92,6 +92,35 @@ static func tube(r0: float, r1: float, h: float, sides := 20) -> CylinderMesh:
 	return c
 
 
+## An adventure weapon, held at the origin and pointing up. `trim` colours the grip by rarity.
+static func weapon(k: String, trim: Color) -> Node3D:
+	var n := Node3D.new()
+	var steel := mat(Color(0.78, 0.81, 0.86), 0.22, 0.014)
+	steel.metallic = 0.35
+	var grip := mat(trim, 0.4, 0.014)
+	match k:
+		"fork":
+			add(n, tube(0.05, 0.05, 0.5, 10), grip, Vector3(0, -0.05, 0))
+			add(n, tube(0.035, 0.035, 0.4, 10), steel, Vector3(0, 0.38, 0))
+			add(n, box(0.3, 0.09, 0.05), steel, Vector3(0, 0.6, 0))
+			for i in 4:
+				add(n, tube(0.026, 0.01, 0.36, 8), steel, Vector3(-0.129 + i * 0.086, 0.8, 0))
+		"spatula":
+			add(n, tube(0.055, 0.055, 0.4, 10), grip)
+			add(n, tube(0.035, 0.035, 0.25, 10), steel, Vector3(0, 0.3, 0))
+			add(n, box(0.5, 0.46, 0.04), steel, Vector3(0, 0.62, 0))
+			for i in 3:
+				add(n, box(0.05, 0.28, 0.05), mat(Color(0.12, 0.09, 0.09), 0.8, 0.0), Vector3(-0.13 + i * 0.13, 0.62, 0))
+		"knives":
+			add(n, tube(0.05, 0.05, 0.26, 10), grip)
+			add(n, box(0.15, 0.4, 0.03), steel, Vector3(0, 0.33, 0))
+			var tip := PrismMesh.new()
+			tip.size = Vector3(0.15, 0.16, 0.03)
+			tip.left_to_right = 0.0
+			add(n, tip, steel, Vector3(0, 0.61, 0))
+	return n
+
+
 ## Lumpy closed blob. `bites` are Vector4(x, y, z, radius) scooped out, showing pale meat.
 static func blob(size: Vector3, lump: float, seed_value: int, bites: Array = [], meat := Color(1.0, 0.9, 0.72)) -> ArrayMesh:
 	var n := FastNoiseLite.new()

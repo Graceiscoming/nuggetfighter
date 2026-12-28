@@ -32,7 +32,7 @@ func _init() -> void:
 
 func routes() -> void:
 	print("combo routes")
-	var want := {"nugget": [[4, 203], [7, 260], [9, 343]], "fries": [], "drumstick": [], "wing": []}
+	var want := {"nugget": [[4, 203], [7, 260], [9, 343]], "fries": [], "drumstick": [], "wing": [], "pop": []}
 	for ch: String in Moves.CHARS:
 		for other: String in Moves.CHARS:
 			for start in [0.0, 6.0]:
@@ -128,6 +128,7 @@ func defence() -> void:
 			dashes += int(e["k"] == "adash")
 		s.events.clear()
 	check(dashes == 2, "wing gets two air dashes per jump")
+	scoops()
 	# burst
 	s = Sim.new("nugget", "fries")
 	s.p[0].x = 0.0
@@ -140,6 +141,33 @@ func defence() -> void:
 			burst = burst or e["k"] == "burst"
 		s.events.clear()
 	check(burst and not s.p[1].burst, "burst escapes once")
+
+
+## The popcorn chicken's loop: endless in training, SCOOPS laps in a match, and no lap for an early press.
+func scoops() -> void:
+	for job in [[true, "dH", "jH"], [false, "dH", "jH"], [true, "dS", "jS"], [false, "dS", "jS"]]:
+		var train: bool = job[0]
+		var s := Sim.new("pop", "nugget")
+		s.training = train
+		s.p[0].x = -0.5
+		s.p[1].x = 0.5
+		var route := ["L", "L"]
+		for k in 30:
+			route.append_array([job[1], "jL", "jL", job[2]])
+		var bot := Bots.Combo.new(route)
+		var laps := 0
+		var hits := 0
+		var dmg := 0
+		for t in 4000:
+			s.tick(bot.frame(s, 0), fr())
+			for e in s.events:
+				if e["k"] == "scoop":
+					laps = e["n"]
+				if e["k"] == "combo_end" and hits == 0:
+					hits = e["hits"]
+					dmg = e["dmg"]
+			s.events.clear()
+		check(laps == (29 if train else Sim.SCOOPS), "%s loop %s: %d laps, %d hits, %d dmg" % [job[1], "training" if train else "match", laps, hits, dmg])
 
 
 func fights(first: String) -> void:
@@ -228,4 +256,5 @@ func masher(ch: String) -> void:
 				top = o.combo
 				top_dmg = o.combo_dmg
 				top_log = o.log.duplicate()
-	check(top <= 45 and top_dmg < 700, "%s best random combo %d hits %d dmg %s" % [ch, top, top_dmg, top_log])
+	# the popcorn chicken may do 8 laps of five-hit flurries (about 90 hits), so its damage is what matters
+	check(top <= (100 if ch == "pop" else 45) and top_dmg < 700, "%s best random combo %d hits %d dmg %s" % [ch, top, top_dmg, top_log])

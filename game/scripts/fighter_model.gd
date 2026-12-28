@@ -10,12 +10,14 @@ const ALT := {
 	"nugget": {"Crust": Color(0.62, 0.5, 0.46), "Cloth": Color(0.03, 0.16, 0.7), "GloveRed": Color(0.03, 0.2, 0.8), "ShoeRed": Color(0.03, 0.16, 0.6)},
 	"fries": {"Carton": Color(0.02, 0.3, 0.42), "GloveYellow": Color(0.9, 0.88, 0.85), "ShoeRed": Color(0.02, 0.26, 0.38)},
 	"drumstick": {"Crust": Color(0.62, 0.5, 0.46), "Cloth": Color(0.03, 0.16, 0.7), "GloveRed": Color(0.03, 0.2, 0.8), "ShoeRed": Color(0.03, 0.16, 0.6)},
+	"pop": {"Crust": Color(0.62, 0.5, 0.46), "Cloth": Color(0.03, 0.16, 0.7), "GloveYellow": Color(0.9, 0.88, 0.85), "ShoeRed": Color(0.03, 0.16, 0.6), "CupRed": Color(0.03, 0.2, 0.75)},
 	"wing": {"Crust": Color(0.62, 0.5, 0.46), "Cloth": Color(0.03, 0.16, 0.7), "GloveRed": Color(0.03, 0.2, 0.8), "ShoeRed": Color(0.03, 0.16, 0.6)},
 }
 ## Bites in model space: x, y, z, radius. Stage 1 takes the first two, stage 2 all of them.
 const BITES := {
 	"nugget": [Vector4(0.24, 1.76, 0.1, 0.27), Vector4(-0.42, 0.52, 0.32, 0.27), Vector4(0.45, 0.62, 0.3, 0.25), Vector4(-0.3, 1.72, 0.05, 0.2)],
 	"drumstick": [Vector4(-0.36, 0.76, 0.28, 0.21), Vector4(0.38, 0.78, 0.28, 0.2), Vector4(0.26, 1.58, 0.05, 0.19), Vector4(0.02, 0.68, 0.42, 0.17)],
+	"pop": [Vector4(0.12, 1.62, 0.02, 0.2), Vector4(-0.27, 0.98, 0.22, 0.17), Vector4(-0.2, 1.55, 0.02, 0.17), Vector4(0.28, 1.0, 0.2, 0.16)],
 	"wing": [Vector4(-0.32, 2.05, -0.14, 0.23), Vector4(0.24, 0.76, 0.26, 0.2), Vector4(-0.26, 0.78, 0.28, 0.2), Vector4(-0.58, 1.75, -0.15, 0.18)],
 }
 const NO_LINE := ["Ink", "Tongue"]
@@ -41,6 +43,8 @@ var clock := 0.0
 var squash := 0.0
 var flash := 0.0
 var damage_stage := -1
+var armed := ""  # adventure weapon in hand
+var held_things: Array[Node] = []
 
 
 static func pose(o := {}) -> Dictionary:
@@ -92,6 +96,24 @@ func _init(c: String, alt: bool) -> void:
 	aura.position = Vector3(0, 1, 0.8)
 	add_child(aura)
 	cur = pose()
+
+
+## Puts an adventure weapon in the right hand, or one in each for a pair. "" empties them.
+func hold(k: String, trim := Color.WHITE) -> void:
+	for n in held_things:
+		n.queue_free()
+	held_things.clear()
+	armed = k
+	if k == "":
+		return
+	for s: String in (["R", "L"] if k == "knives" else ["R"]):
+		var at := BoneAttachment3D.new()
+		at.bone_name = "hand_" + s
+		skel.add_child(at)
+		var w := Kit.weapon(k, trim)
+		w.position.y = PALM
+		at.add_child(w)
+		held_things.append(at)
 
 
 func _material(src: StandardMaterial3D, tint: Variant) -> StandardMaterial3D:
@@ -177,9 +199,13 @@ func _attack_pose(f: Sim.F) -> Dictionary:
 	var act_end: int = s + (int(m.get("hits", 1)) - 1) * int(m.get("gap", 0)) + int(m["a"])
 	var wind := f.t < s - 2
 	var out := f.t < act_end + 5
-	var far: float = m["box"][1]
+	var far: float = m.get("arm", m["box"][1])
 	if not wind and not out:
 		return pose({"b": Vector2(0, 0.95)}) if not f.air else _air_pose(f)
+	if armed != "":
+		var swing := _armed_pose(f, wind, far)
+		if not swing.is_empty():
+			return swing
 	var special := _special_pose(f, wind, far)
 	if not special.is_empty():
 		return special
@@ -234,6 +260,20 @@ func _attack_pose(f: Sim.F) -> Dictionary:
 	return pose()
 
 
+## Blows that would otherwise be thrown with an empty hand or a foot. Empty for the rest.
+func _armed_pose(f: Sim.F, wind: bool, far: float) -> Dictionary:
+	match f.move:
+		"L", "jL":
+			var up := {"b": Vector2(0, 1.05), "fr": Vector3(-0.3, 0.45, 0.2), "fl": Vector3(0.1, 0.4, -0.2)} if f.move == "jL" else {}
+			if armed == "knives" and f.atk_id % 2 == 0:
+				return pose(up.merged({"hl": Vector3(0.1, 1.2, -0.35), "lean": -0.05} if wind else {"hl": Vector3(far, 1.22, 0.05), "lean": 0.25}))
+			return pose(up.merged({"hr": Vector3(-0.1, 1.3, 0.5), "lean": -0.05, "spin": -0.3} if wind else {"hr": Vector3(far, 1.15, 0.05), "hl": Vector3(0.1, 1.0, -0.45), "lean": 0.25, "spin": 0.3}))
+		"jH":
+			if wind: return pose({"b": Vector2(0, 1.1), "hr": Vector3(-0.35, 1.9, 0.3), "hl": Vector3(-0.2, 1.8, -0.3), "lean": -0.3, "fr": Vector3(-0.3, 0.5, 0.2), "fl": Vector3(0.1, 0.45, -0.2)})
+			return pose({"b": Vector2(0.05, 1.05), "hr": Vector3(far - 0.2, 0.65, 0.15), "hl": Vector3(far - 0.4, 0.75, -0.25) if armed == "knives" else Vector3(-0.2, 1.1, -0.5), "lean": 0.5, "fr": Vector3(-0.4, 0.5, 0.2), "fl": Vector3(-0.1, 0.45, -0.2)})
+	return {}
+
+
 ## Specials of the two later characters. Empty when the shared poses below should be used.
 func _special_pose(f: Sim.F, wind: bool, far: float) -> Dictionary:
 	var beat := f.t / 3 % 2 == 0
@@ -266,6 +306,33 @@ func _special_pose(f: Sim.F, wind: bool, far: float) -> Dictionary:
 			var lift := sin(f.t * 1.7) * 0.4
 			return pose({"b": Vector2(0.15, 1.05), "lean": 0.35, "hr": Vector3(far if beat else 0.3, 1.15 + lift, 0.25), "hl": Vector3(0.3 if beat else far, 1.2 - lift, -0.2),
 				"fr": Vector3(-0.5, 0.1, 0.24), "fl": Vector3(1.1 if f.t / 6 % 2 == 0 else 0.3, 0.5 if f.t / 6 % 2 == 0 else 0.1, -0.2)})
+		"pop:dH", "pop:dS":
+			# both gloves dig under the target, then throw it over the head
+			if wind: return pose({"b": Vector2(0.05, 0.6), "sq": 0.72, "lean": 0.6, "hr": Vector3(0.45, 0.15, 0.4), "hl": Vector3(0.55, 0.15, -0.3)})
+			return pose({"b": Vector2(0.15, 1.2), "sq": 1.25, "lean": -0.4, "hr": Vector3(0.6, 2.2, 0.3), "hl": Vector3(0.4, 2.3, -0.25), "fl": Vector3(0.35, 0.3, -0.2)})
+		"pop:S", "pop:jS":
+			# left, right, left, right; the last one is an uppercut
+			var up := f.move == "jS"
+			var legs := {"fr": Vector3(-0.4, 0.45, 0.2), "fl": Vector3(0.05, 0.55, -0.2)} if up else {"fr": Vector3(-0.5, 0.1, 0.24)}
+			var out := {"b": Vector2(-0.05, 0.95), "lean": -0.15, "hr": Vector3(-0.3, 1.0, 0.5), "hl": Vector3(-0.1, 1.15, -0.35)}
+			if not wind:
+				var k := maxi(0, f.t - int(f.m["s"])) / int(f.m["gap"])
+				var hi := 1.0 + (k % 3) * 0.22
+				if k >= int(f.m["hits"]) - 1:
+					out = {"b": Vector2(0.2, 1.15), "sq": 1.18, "lean": -0.15, "spin": 0.6, "hr": Vector3(far * 0.75, 2.1, 0.15), "hl": Vector3(-0.2, 0.8, -0.4)}
+				elif k % 2 == 0:
+					out = {"b": Vector2(0.18, 1.0), "lean": 0.35, "spin": -0.45, "hl": Vector3(far, hi, 0.05), "hr": Vector3(-0.35, 0.95, 0.5)}
+				else:
+					out = {"b": Vector2(0.18, 1.0), "lean": 0.35, "spin": 0.55, "hr": Vector3(far, hi, 0.05), "hl": Vector3(-0.3, 1.05, -0.45)}
+			out.merge(legs)
+			return pose(out)
+		"pop:fS":
+			# curls up and rolls, cup and all
+			if wind: return pose({"b": Vector2(-0.1, 0.75), "sq": 0.8, "lean": 0.35, "hr": Vector3(0.35, 0.8, 0.45), "hl": Vector3(0.4, 0.9, -0.35), "fr": Vector3(-0.1, 0.3, 0.2), "fl": Vector3(0.15, 0.3, -0.2)})
+			return pose({"b": Vector2(0.15, 0.78), "sq": 0.9, "lean": 0.0, "roll": -(f.t - int(f.m["s"]) + 3) * 0.5, "hr": Vector3(0.5, 0.75, 0.4), "hl": Vector3(0.5, 0.85, -0.3), "fr": Vector3(0.25, 0.3, 0.2), "fl": Vector3(0.35, 0.35, -0.2)})
+		"pop:super":
+			if wind: return pose({"b": Vector2(0, 0.62), "sq": 0.65, "hr": Vector3(-0.1, 0.8, 0.5), "hl": Vector3(-0.1, 0.8, -0.4)})
+			return pose({"b": Vector2(0, 1.15 + sin(f.t * 1.5) * 0.12), "sq": 1.1 + sin(f.t * 1.5) * 0.18, "spin": f.t * 0.7, "whirl": 1.2, "lean": 0.0})
 	return {}
 
 
@@ -359,10 +426,10 @@ func update(dt: float, f: Sim.F, sim: Sim) -> void:
 	if frozen:
 		k *= 0.25
 	for key in target:
-		if key == "spin" and f.state in [Sim.ATK, Sim.THROW] and absf(target[key]) > 1.0:
+		if key in ["spin", "roll"] and f.state in [Sim.ATK, Sim.THROW] and absf(target[key]) > 1.0:
 			cur[key] = target[key]
 		else:
-			if key == "spin":
+			if key == "spin" or (key == "roll" and absf(target[key]) < 2.0):
 				cur[key] = wrapf(cur[key], -PI, PI)
 			cur[key] = lerp(cur[key], target[key], k)
 	yaw = lerpf(yaw, float(f.face), 1.0 - exp(-dt * 16.0))

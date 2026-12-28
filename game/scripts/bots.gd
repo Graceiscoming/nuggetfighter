@@ -46,6 +46,12 @@ class Combo:
 				return fr
 			if (steps[i - 1] == "sdash" and d > 1.35) or (steps[i - 1] == "adash" and (d > 1.2 or absf(o.y - f.y) > 0.9)):
 				return fr
+			if o.air and step.begins_with("d") and f.moves[step].has("scoop"):
+				# back on the ground, stay close and wait until they have nearly landed
+				wait = mini(wait, 20)
+				if f.air or f.state in [Sim.ATK, Sim.LAND] or _drop(o, int(f.moves[step]["s"]) + 1) > 0.9:
+					fr.x = f.face if d > 0.9 and not f.air else 0
+					return fr
 		if step.begins_with("d"):
 			fr.y = -1
 		elif step.begins_with("f"):
@@ -56,6 +62,15 @@ class Combo:
 			var key: String = {"sdash": "dash", "adash": "dash", "super": "sup"}.get(step, step.right(1).to_lower())
 			fr.press.append(key)
 		return fr
+
+	## How high someone falling will be in a few ticks.
+	func _drop(o: Sim.F, ticks: int) -> float:
+		var y := o.y
+		var v := o.vy
+		for k in ticks:
+			y += v
+			v -= 0.0085 * (1.0 + 0.07 * o.juggle)
+		return y
 
 
 class Cpu:

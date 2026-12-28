@@ -7,6 +7,7 @@ var skill := 1
 var rng := RandomNumberGenerator.new()
 var plan: Array = []
 var wait := 0
+var keep_weapon := false  # tests: play on with the weapon it was given
 
 
 func _init(level := 1, seed_value := 1) -> void:
@@ -19,6 +20,8 @@ func frame(a: Adv) -> Adv.In:
 	var p := a.p
 	while a.points > 0:
 		a.spend(Adv.STATS[(a.lv + a.points) % 4])
+	if not a.bag.is_empty():
+		_dress(a)
 	if p.hp <= 0:
 		return i
 	wait = maxi(0, wait - 1)
@@ -85,7 +88,7 @@ func frame(a: Adv) -> Adv.In:
 			to = a.way(p.pos, Adv.CAMP)
 		i.mv = around(a, to)
 		return i
-	if nd > 1.3:
+	if nd > 1.3 + float(a.moves["L"].get("reach", 0.0)):
 		i.mv = around(a, near.pos)
 		return i
 	i.mv = (near.pos - p.pos).normalized() * 0.05
@@ -107,6 +110,15 @@ func frame(a: Adv) -> Adv.In:
 	else:
 		i.press.append("l")
 	return i
+
+
+func _dress(a: Adv) -> void:
+	a.tidy()
+	for n in range(a.bag.size() - 1, -1, -1):
+		if keep_weapon or not a.beats(a.bag[n]):
+			a.scrap(n)
+		else:
+			a.wear(n)
 
 
 ## Straight at the point, stepping sideways around anything solid.

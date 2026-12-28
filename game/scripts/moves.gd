@@ -4,6 +4,9 @@ extends RefCounted
 ## s/a/r = startup/active/recovery, hs/bs = hitstun/blockstun, box = [x0, x1, y0, y1] in front of the fighter.
 ## grab: throws a grounded opponent, cannot be blocked. catch: a grab that also snatches someone mid-combo.
 ## armor: shrugs off one hit until the move is over. airdash (per character): free dashes per jump.
+## scoop: picks up someone falling out of a combo just above the floor and launches them afresh, so the combo
+## can go round again. In matches Sim.SCOOPS times per combo, in training forever.
+## pop: speed at which it bumps an airborne victim upward, while the attacker drops first and gets ready to scoop.
 ## lv: 1 light, 2 heavy, 3 special, 4 super. A move that connects cancels into any higher level.
 
 const CHARS := {
@@ -101,6 +104,31 @@ const CHARS := {
 			["L", "L", "dH", "jL", "jL", "jH", "adash", "jL", "jH", "jS"],
 			["L", "L", "H", "S", "sdash", "dH", "jL", "jL", "jH", "adash", "jL", "jL", "jH", "jS"],
 			["L", "L", "H", "super"],
+		],
+	},
+	"pop": {
+		"name": "ไก่ป๊อบ", "tag": "ตีเบา แต่งัดวนคอมโบได้", "hp": 1420, "walk": 0.068, "back": 0.056, "poke": "", "mid": "fS", "anti": "dS",
+		"super_name": "ป๊อบแตกทั้งถ้วย!!",
+		"moves": {
+			"L": {"s": 4, "a": 3, "r": 8, "dmg": 29, "hs": 17, "bs": 10, "kb": 0.04, "lv": 1, "box": [0.0, 1.4, 0.6, 1.6], "mv": [1, 5, 0.03]},
+			"dL": {"s": 4, "a": 3, "r": 9, "dmg": 29, "hs": 17, "bs": 10, "kb": 0.04, "lv": 1, "box": [0.0, 1.45, 0.0, 0.6], "guard": "low"},
+			"H": {"s": 8, "a": 4, "r": 16, "dmg": 62, "hs": 24, "bs": 14, "kb": 0.07, "lv": 2, "box": [0.0, 1.75, 0.5, 1.7], "mv": [2, 8, 0.05]},
+			"dH": {"s": 7, "a": 6, "r": 21, "dmg": 58, "hs": 30, "bs": 13, "kb": 0.03, "lv": 2, "box": [-0.3, 1.7, 0.0, 1.2], "mv": [1, 7, 0.06], "launch": 0.195, "launcher": true, "scoop": true},
+			"S": {"s": 7, "a": 3, "r": 13, "dmg": 18, "hs": 30, "bs": 12, "kb": 0.03, "lv": 3, "box": [-0.2, 1.8, 0.1, 2.0], "mv": [2, 23, 0.04], "hits": 5, "gap": 4, "launch": 0.14},
+			"fS": {"s": 9, "a": 12, "r": 18, "dmg": 96, "hs": 28, "bs": 15, "kb": 0.14, "lv": 3, "box": [-0.2, 1.1, 0.0, 1.5], "mv": [5, 21, 0.19], "launch": 0.12, "wall": true},
+			"dS": {"s": 7, "a": 7, "r": 22, "dmg": 60, "hs": 30, "bs": 14, "kb": 0.03, "lv": 3, "box": [-0.3, 1.7, 0.0, 1.5], "mv": [1, 8, 0.09], "launch": 0.2, "launcher": true, "scoop": true, "inv": 6},
+			"jL": {"s": 4, "a": 4, "r": 7, "dmg": 29, "hs": 17, "bs": 10, "kb": 0.03, "lv": 1, "box": [-0.2, 1.4, -0.6, 1.7], "guard": "high"},
+			"jH": {"s": 6, "a": 6, "r": 11, "dmg": 62, "hs": 23, "bs": 14, "kb": 0.04, "lv": 2, "box": [-0.2, 1.6, -0.8, 1.8], "guard": "high", "pop": 0.12},
+			"jS": {"s": 5, "a": 3, "r": 10, "dmg": 16, "hs": 25, "bs": 12, "kb": 0.03, "lv": 3, "box": [-0.3, 1.7, -0.9, 1.9], "guard": "high", "mv": [2, 22, 0.03], "hits": 5, "gap": 4, "pop": 0.12},
+			"throw": {"s": 4, "a": 2, "r": 22, "dmg": 132, "hs": 0, "bs": 0, "kb": 0.0, "lv": 0, "box": [0.0, 1.0, 0.0, 1.5], "grab": true},
+			"super": {"s": 6, "a": 3, "r": 32, "dmg": 30, "hs": 26, "bs": 14, "kb": 0.02, "lv": 4, "box": [-1.2, 2.1, 0.0, 3.0], "mv": [1, 46, 0.07], "hits": 11, "gap": 4, "launch": 0.18, "wall": true, "inv": 10},
+		},
+		"combos": [
+			["L", "L", "H", "S"],
+			["L", "L", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS"],
+			["L", "L", "H", "S", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS"],
+			["L", "L", "H", "super"],
+			["L", "L", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS", "dS", "jL", "jL", "jS"],
 		],
 	},
 }

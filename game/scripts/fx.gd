@@ -176,6 +176,13 @@ func super_tick(f: Sim.F, target: Sim.F) -> void:
 			burst(p, "sauce" if i else "spark", 5, 7.0, Vector3(-sin(a), 0.8, cos(a)), 25.0)
 		if f.t % 5 == 0:
 			flare(Vector3(f.x, 1.2, 0.3), 5.0, Color(1.0, 0.4, 0.08), 0.35)
+	elif f.ch == "pop":
+		# the cup blows its top and it rains little chicken balls
+		burst(Vector3(f.x, 1.5, 0.3), "crumb", 8, 10.0, Vector3.UP, 50.0)
+		var ball := Kit.add(self, Kit.ball(randf_range(0.13, 0.24)), crumb_mat, Vector3(target.x + randf_range(-1.7, 1.7), 6.0 + randf() * 2.0, randf_range(-0.9, 0.9)))
+		fallers.append([ball, 0.0])
+		if f.t % 5 == 0:
+			flare(Vector3(f.x + f.face * 0.8, randf_range(0.8, 1.9), 0.5), 2.8, Color(1.0, 0.75, 0.2), 0.25)
 	else:
 		for i in 2:
 			var n := Kit.add(self, Kit.box(0.2, 1.7, 0.2), fry_mat, Vector3(target.x + randf_range(-1.8, 1.8), 7.0 + randf() * 2.0, randf_range(-0.9, 0.9)), Vector3(randf_range(-0.2, 0.2), randf() * 3, randf_range(-0.25, 0.25)))

@@ -45,6 +45,13 @@ const UNLOCK_TH := {2: "ปลดล็อก  K K = งัดลอย", 3: "�
 const STATS := ["str", "vit", "agi", "sau"]
 const STAT_TH := {"str": ["แรง", "ดาเมจ +5%"], "vit": ["ถึก", "เลือด +7%"], "agi": ["ไว", "วิ่งเร็ว +2%  คริ +2%"], "sau": ["ซอส", "ซอสเพิ่มไว +10%"]}
 const GEAR := {"salt": ["เกลือ", "ดาเมจ"], "cheese": ["ชีส", "เลือด"], "pepper": ["พริกไทย", "คริ"], "mayo": ["มายองเนส", "ซอส"]}
+## What a weapon does to every move but the super. slow stretches the wind-up and (above 1) the recovery, stagger wears down big ones.
+const WEAPONS := {
+	"fork": {"name": "ส้อมยักษ์", "note": "ตีไกล แต่วงแคบ", "dmg": 1.05, "reach": 0.7, "wide": 0.65, "slow": 1.0, "stagger": 1.0},
+	"spatula": {"name": "ตะหลิวเหล็ก", "note": "ตีกว้าง บอสเสียหลักไว แต่ช้า", "dmg": 1.08, "reach": 0.3, "wide": 1.35, "slow": 1.25, "stagger": 1.6},
+	"knives": {"name": "มีดคู่", "note": "ตีไว คอมโบง่าย แต่เบา", "dmg": 0.95, "reach": 0.15, "wide": 1.0, "slow": 0.75, "stagger": 0.8},
+}
+const BAG := 12
 const RARITY := ["ธรรมดา", "ดี", "หายาก", "ตำนาน"]
 
 
@@ -141,6 +148,7 @@ class Loot:
 	var pos := Vector2.ZERO
 	var t := 0
 	var gear: Dictionary = {}
+	var told := false  # already said that the bag is full
 
 
 var stage := 0
@@ -169,7 +177,9 @@ var lv := 1
 var xp := 0.0
 var points := 0
 var stats := {"str": 0, "vit": 0, "agi": 0, "sau": 0}
-var gear := {}
+var gear := {}  # worn: "weapon" or a seasoning -> {k, lv, rare, v}
+var bag: Array = []  # the same things, not worn
+var news := false  # something in the bag has not been looked at
 var potions := 3
 var quest := 0
 var count := 0
@@ -286,6 +296,141 @@ static func moves_for(ch: String) -> Dictionary:
 	return out
 
 
+## Rebuilds the moves for the weapon in hand. A swing under way keeps its old numbers.
+func _arm() -> void:
+	moves = moves_for(p.ch)
+	if not gear.has("weapon"):
+		return
+	var w: Dictionary = WEAPONS[gear["weapon"]["k"]]
+	for n: String in moves:
+		if n == "super":
+			continue
+		var m: Dictionary = moves[n]
+		m["dmg"] = float(m["dmg"]) * w["dmg"]
+		m["stagger"] = w["stagger"]
+		m["wide"] = float(m["wide"]) * w["wide"]
+		var s := maxi(2, roundi(int(m["s"]) * float(w["slow"])))
+		if m.has("mv"):  # the lunge still ends with the blow
+			m["mv"][1] = maxi(int(m["mv"][0]), int(m["mv"][1]) + s - int(m["s"]))
+		m["s"] = s
+		m["r"] = roundi(int(m["r"]) * maxf(1.0, w["slow"]))  # quick weapons keep the full time to press the next key
+		if not m.has("shot"):
+			m["arm"] = m["box"][1]  # how far the fist goes; the weapon does the rest
+			m["reach"] = w["reach"]
+			m["box"][1] = float(m["box"][1]) + w["reach"]
+
+
+# ---------------------------------------------------------------- things to wear
+
+static func slot_of(q: Dictionary) -> String:
+	return "weapon" if WEAPONS.has(q["k"]) else String(q["k"])
+
+
+static func title_of(q: Dictionary) -> String:
+	return WEAPONS[q["k"]]["name"] if WEAPONS.has(q["k"]) else GEAR[q["k"]][0]
+
+
+static func boost_of(q: Dictionary) -> String:
+	return "%s +%.1f%%" % ["ดาเมจ" if WEAPONS.has(q["k"]) else GEAR[q["k"]][1], q["v"]]
+
+
+## Higher number than what is worn in its place.
+func beats(q: Dictionary) -> bool:
+	var s := slot_of(q)
+	return not gear.has(s) or float(q["v"]) > float(gear[s]["v"])
+
+
+## A seasoning no better than the one worn. Weapons play differently, so they are never useless.
+func useless(q: Dictionary) -> bool:
+	return not WEAPONS.has(q["k"]) and not beats(q)
+
+
+func wear(i: int) -> bool:
+	if i < 0 or i >= bag.size():
+		return false
+	var q: Dictionary = bag[i]
+	var s := slot_of(q)
+	if gear.has(s):
+		bag[i] = gear[s]
+	else:
+		bag.remove_at(i)
+	gear[s] = q
+	_refit()
+	_arm()
+	return true
+
+
+func take_off(s: String) -> bool:
+	if not gear.has(s) or bag.size() >= BAG:
+		return false
+	bag.append(gear[s])
+	gear.erase(s)
+	_refit()
+	_arm()
+	return true
+
+
+static func worth(q: Dictionary) -> float:
+	return 5.0 + int(q["lv"]) * 3.0
+
+
+func scrap(i: int) -> bool:
+	if i < 0 or i >= bag.size():
+		return false
+	gain(worth(bag[i]))
+	bag.remove_at(i)
+	return true
+
+
+## Wears the best seasonings and scraps the rest. Weapons are left for the player to choose.
+func tidy() -> void:
+	for i in bag.size():
+		if not WEAPONS.has(bag[i]["k"]) and beats(bag[i]):
+			wear(i)
+			tidy()
+			return
+	for i in range(bag.size() - 1, -1, -1):
+		if useless(bag[i]):
+			scrap(i)
+
+
+## Where something picked up ends: worn, bag, xp, or "" when there is no room for it.
+func take(q: Dictionary) -> String:
+	if not gear.has(slot_of(q)):
+		gear[slot_of(q)] = q
+		_refit()
+		_arm()
+		return "worn"
+	if bag.size() >= BAG:
+		if useless(q):
+			gain(worth(q))
+			return "xp"
+		var old := bag.find_custom(useless)
+		if old < 0:
+			return ""
+		scrap(old)
+	bag.append(q)
+	news = true
+	return "bag"
+
+
+func _has_weapon() -> bool:
+	return gear.has("weapon") or bag.any(func(q: Dictionary) -> bool: return WEAPONS.has(q["k"])) or loot.any(func(l: Loot) -> bool: return l.kind == "gear" and WEAPONS.has(l.gear["k"]))
+
+
+func _roll(at_lv: int, rare: int, weapon: bool) -> Dictionary:
+	if weapon:
+		return {"k": WEAPONS.keys()[rng.randi() % WEAPONS.size()], "lv": at_lv, "rare": rare, "v": snappedf(1.0 + at_lv * 0.4 + rare * 3.0 + rng.randf() * 1.5, 0.1)}
+	return {"k": GEAR.keys()[rng.randi() % GEAR.size()], "lv": at_lv, "rare": rare, "v": snappedf(2.0 + at_lv * 0.8 + rare * 3.0 + rng.randf() * 1.5, 0.1)}
+
+
+## An item from a save file, or empty when it is not one this version knows.
+static func _item(d: Variant) -> Dictionary:
+	if not d is Dictionary or not (GEAR.has(d.get("k")) or WEAPONS.has(d.get("k"))):
+		return {}
+	return {"k": d["k"], "lv": int(d.get("lv", 1)), "rare": clampi(int(d.get("rare", 0)), 0, RARITY.size() - 1), "v": float(d.get("v", 0.0))}
+
+
 # ---------------------------------------------------------------- numbers
 
 func need() -> float:
@@ -297,7 +442,7 @@ func gear_of(k: String) -> float:
 
 
 func power() -> float:
-	return (1.0 + 0.11 * (lv - 1)) * (1.0 + 0.05 * stats["str"] + gear_of("salt"))
+	return (1.0 + 0.11 * (lv - 1)) * (1.0 + 0.05 * stats["str"] + gear_of("salt") + gear_of("weapon"))
 
 
 func _max_hp() -> float:
@@ -348,7 +493,7 @@ func gain(v: float) -> void:
 func to_dict() -> Dictionary:
 	progress[stage] = quest
 	counts[stage] = count
-	return {"v": 2, "stage": stage, "progress": progress.duplicate(), "counts": counts.duplicate(), "lv": lv, "xp": xp, "points": points, "stats": stats.duplicate(), "gear": gear.duplicate(true),
+	return {"v": 2, "stage": stage, "progress": progress.duplicate(), "counts": counts.duplicate(), "lv": lv, "xp": xp, "points": points, "stats": stats.duplicate(), "gear": gear.duplicate(true), "bag": bag.duplicate(true),
 		"kills": kills, "deaths": deaths, "best": best, "ticks": ticks}
 
 
@@ -358,7 +503,17 @@ func from_dict(d: Dictionary) -> void:
 	points = maxi(0, int(d.get("points", 0)))
 	for s: String in STATS:
 		stats[s] = maxi(0, int((d.get("stats", {}) as Dictionary).get(s, 0)))
-	gear = (d.get("gear", {}) as Dictionary).duplicate(true)
+	gear = {}
+	for q: Variant in (d.get("gear", {}) as Dictionary).values():
+		var it := _item(q)
+		if not it.is_empty():
+			gear[slot_of(it)] = it
+	bag = []
+	for q: Variant in d.get("bag", []):
+		var it := _item(q)
+		if not it.is_empty() and bag.size() < BAG:
+			bag.append(it)
+	_arm()
 	# saves from before there were stages hold a single quest and count
 	var done: Array = d.get("progress", [d.get("quest", 0)])
 	var some: Array = d.get("counts", [d.get("count", 0)])
@@ -662,7 +817,7 @@ func _fall() -> void:
 			p.move = ""
 			_go(Sim.DOWN)
 			ev("thud", p.pos, 0.1)
-		elif p.move == "jS":
+		elif p.m.get("slam", false) and busy():
 			_burst_hit()
 			_ready_up()
 		else:
@@ -727,9 +882,9 @@ func _act(i: In) -> void:
 			_go(Sim.ADASH if p.air else Sim.DASH, 17)
 			ev("dash", p.pos, p.y + 0.9)
 			return
-	if p.buf["jump"] > 0 and not p.air and (free or (p.move == "dH" and p.contact) or (p.state == Sim.DASH and p.t > 6)):
+	if p.buf["jump"] > 0 and not p.air and (free or (p.m.get("launcher", false) and busy() and p.contact) or (p.state == Sim.DASH and p.t > 6)):
 		p.buf["jump"] = 0
-		var chase: bool = p.move == "dH"
+		var chase: bool = busy() and p.m.get("launcher", false)
 		p.move = ""
 		p.air = true
 		p.vy = 0.215 if chase else 0.19
@@ -741,13 +896,13 @@ func _act(i: In) -> void:
 		ev("jump", p.pos, 0.1)
 		return
 	if p.buf["s"] > 0:
-		var n := "jS" if p.air else ("dS" if p.move == "dH" and knows("dS") else ("fS" if i.mv.length() > 0.1 and knows("fS") else "S"))
+		var n := "jS" if p.air else ("dS" if knows("dS") and (p.move == "dH" or _can_scoop()) else ("fS" if i.mv.length() > 0.1 and knows("fS") else "S"))
 		if _can(n):
 			p.buf["s"] = 0
 			_start(n, i)
 			return
 	if p.buf["h"] > 0:
-		var n := "jH" if p.air else ("dH" if p.move == "H" and knows("dH") else "H")
+		var n := "jH" if p.air else ("dH" if knows("dH") and (p.move == "H" or _can_scoop()) else "H")
 		if _can(n):
 			p.buf["h"] = 0
 			_start(n, i)
@@ -755,6 +910,16 @@ func _act(i: In) -> void:
 	if p.buf["l"] > 0 and _can("jL" if p.air else "L"):
 		p.buf["l"] = 0
 		_start("jL" if p.air else "L", i)
+
+
+## The popcorn chicken's heavy scoops up anything falling close by, straight away.
+func _can_scoop() -> bool:
+	if not moves["dH"].get("scoop", false):
+		return false
+	for v in mobs:
+		if v.hp > 0 and v.state == "air" and v.y < 1.6 and v.pos.distance_to(p.pos) < 2.0 + v.r:
+			return true
+	return false
 
 
 func _aim(i: In) -> Mob:
@@ -797,6 +962,7 @@ func _attack(_i: In) -> void:
 	var s := int(m["s"])
 	var hits := int(m.get("hits", 1))
 	var gap := int(m.get("gap", 0))
+	var reach := float(m.get("reach", 0.0))
 	var last := s + (hits - 1) * gap + int(m["a"])
 	var room := 9.0
 	if p.target != null and p.target.hp > 0:
@@ -808,8 +974,8 @@ func _attack(_i: In) -> void:
 		p.vel = p.vel * 0.93 if on_ice(p.pos) else Vector2.ZERO
 		if m.has("mv") and p.t >= int(m["mv"][0]) and p.t <= int(m["mv"][1]) and room > 0.0:
 			p.vel = p.dir * minf(float(m["mv"][2]) * 1.15, room)
-		elif p.t <= s and room > 0.7 and room < 2.6:
-			p.vel = p.dir * minf(0.13, (room - 0.6) / maxf(1.0, s - p.t + 1.0))  # step in to reach the target
+		elif p.t <= s and room > 0.7 + reach and room < 2.6 + reach:
+			p.vel = p.dir * minf(0.13, (room - reach - 0.6) / maxf(1.0, s - p.t + 1.0))  # step in to reach the target
 	else:
 		p.vel *= 0.96
 	if m.has("rise") and p.t == s:
@@ -817,7 +983,7 @@ func _attack(_i: In) -> void:
 		p.y = 0.01
 		p.vy = float(m["rise"])
 		p.airdash = 1
-	if p.move == "jS" and p.t == s:
+	if m.get("slam", false) and p.t == s:
 		p.vy = -0.2
 	if m.has("shot"):
 		if p.t == s:
@@ -904,11 +1070,11 @@ func _strike(v: Mob, m: Dictionary, dir: Vector2) -> void:
 	if cracked:
 		v.shell = false
 		ev("crack", v.pos, v.h * 0.6)
-	if p.air and not m.has("rise") and v.y > 0.3 and p.move != "jS":
-		p.vy = maxf(p.vy, 0.06)
+	if p.air and not m.has("rise") and v.y > 0.3 and not m.get("slam", false):
+		p.vy = -0.05 if m.has("pop") and final else maxf(p.vy, 0.06)
 	if v.max_poise > 0.0 and v.hp > 0:
 		if v.state != "broken":
-			v.poise -= dmg
+			v.poise -= dmg * float(m.get("stagger", 1.0))
 			if v.poise <= 0.0:
 				v.state = "broken"
 				v.t = 0
@@ -929,6 +1095,8 @@ func _strike(v: Mob, m: Dictionary, dir: Vector2) -> void:
 		v.state = "hurt"
 		v.dur = 34
 	elif m.has("launch") or v.y > 0.0:
+		if m.get("scoop", false):
+			v.juggle = 0
 		v.juggle += 1
 		v.y = maxf(v.y, 0.05)
 		v.state = "air"
@@ -939,7 +1107,7 @@ func _strike(v: Mob, m: Dictionary, dir: Vector2) -> void:
 			v.vy = -0.28
 			v.vel = dir * 0.04
 		else:
-			v.vy = float(m["launch"]) if m.has("launch") and v.juggle <= 2 else (0.12 if m.has("launch") else 0.085)
+			v.vy = float(m["launch"]) if m.has("launch") and v.juggle <= 2 else (0.12 if m.has("launch") else float(m.get("pop", 0.085)))
 			v.vel = dir * (kb if m.has("launch") else 0.02)
 	else:
 		v.state = "hurt"
@@ -993,14 +1161,18 @@ func _drop(v: Mob) -> void:
 		if rng.randf() < 0.2: items.append("heart")
 		if rng.randf() < 0.25: items.append("sauce")
 		if rng.randf() < 0.15: items.append("gear")
+	if kills >= 8 and not _has_weapon():
+		items.append("weapon")  # nobody has to wait long for the first one
+	elif is_boss(v):
+		items.append("weapon")
 	for i: String in items:
 		var l := Loot.new()
-		l.kind = i
+		l.kind = "gear" if i == "weapon" else i
 		l.pos = step_to(v.pos, Vector2.from_angle(rng.randf() * TAU) * (1.8 if big else 0.8))
-		if i == "gear":
+		if l.kind == "gear":
 			var roll := rng.randf()
 			var rare := (3 if roll < 0.2 else 2) if is_boss(v) else ((2 if roll < 0.4 else 1) if big else (2 if roll < 0.06 else (1 if roll < 0.3 else 0)))
-			l.gear = {"k": GEAR.keys()[rng.randi() % 4], "lv": v.lv, "rare": rare, "v": snappedf(2.0 + v.lv * 0.8 + rare * 3.0 + rng.randf() * 1.5, 0.1)}
+			l.gear = _roll(v.lv, rare, i == "weapon" or rng.randf() < 0.25)
 		loot.append(l)
 
 
@@ -1759,6 +1931,12 @@ func _loot() -> void:
 		if l.t > 24 and d < 3.5 and p.hp > 0:
 			l.pos = l.pos.move_toward(p.pos, 0.2)
 		if l.t > 24 and d < 0.9 and p.hp > 0:
+			var to := take(l.gear) if l.kind == "gear" else ""
+			if l.kind == "gear" and to == "":
+				if not l.told:
+					l.told = true
+					ev("full", l.pos)
+				continue
 			l.t = 99999
 			match l.kind:
 				"heart":
@@ -1768,12 +1946,5 @@ func _loot() -> void:
 					p.meter = minf(100.0, p.meter + 25.0)
 					ev("pick", l.pos, 1.0, {"kind": "sauce"})
 				"gear":
-					var k: String = l.gear["k"]
-					var better: bool = not gear.has(k) or float(gear[k]["v"]) < float(l.gear["v"])
-					if better:
-						gear[k] = l.gear
-						_refit()
-					else:
-						gain(5.0 + int(l.gear["lv"]) * 3.0)
-					ev("pick", l.pos, 1.0, {"kind": "gear", "gear": l.gear, "better": better})
+					ev("pick", l.pos, 1.0, {"kind": "gear", "gear": l.gear, "to": to})
 	loot = loot.filter(func(l: Loot) -> bool: return l.t < 3600)

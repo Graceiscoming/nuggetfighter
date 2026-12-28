@@ -1,12 +1,15 @@
 extends Node3D
 ## Game flow: menus, rounds, camera, sound, and turning sim events into spectacle.
 
-const CH := ["nugget", "fries", "drumstick", "wing"]
+const CH := ["nugget", "fries", "drumstick", "wing", "pop"]
 const MENU := ["สู้กับบอท", "ตีกับเพื่อน 2 คน", "โหมดฝึกคอมโบ", "ผจญภัย เก็บเวล", "วิธีเล่น", "ออกจากเกม"]
 const RESULT := ["สู้อีกรอบ", "เลือกตัวใหม่", "กลับเมนู"]
 const LEVELS := ["ง่าย", "กลาง", "โหด"]
 const DUMMY := ["ยืนเฉย", "การ์ด", "สู้กลับ"]
 const KEY_TH := {"l": "เบา", "h": "หนัก", "s": "พิเศษ", "throw": "ทุ่ม", "dash": "ซอสแดช", "sup": "ซูเปอร์"}
+
+const BAG_SLOTS := ["weapon", "salt", "cheese", "pepper", "mayo"]
+const BAG_AT := 7  # first cursor place inside the bag, after the slots and two buttons
 
 var screen := "menu"
 var mode := "cpu"  # cpu, versus, train
@@ -22,6 +25,7 @@ var adv: AdvView = null
 var adv_hud: AdvHud
 var adv_save := {}
 var adv_sure := false  # "start over" was pressed once
+var bag_sure := -1  # good thing in the bag about to be scrapped
 var cam := Camera3D.new()
 var cam_pos := Vector3(0, 1.8, 8)
 var cam_look := Vector3(0, 1.3, 0)
@@ -193,14 +197,14 @@ func adv_rows() -> Array:
 
 
 func adv_pause_rows() -> Array:
-	return ["เล่นต่อ", "อัปเวล / ดูของ", "กลับแคมป์", "ปุ่มบนจอ:  ◀ %s ▶" % ("เปิด" if show_keys else "ปิด"), "เซฟแล้วกลับเมนู"]
+	return ["เล่นต่อ", "อัปเวล", "กระเป๋า", "กลับแคมป์", "ปุ่มบนจอ:  ◀ %s ▶" % ("เปิด" if show_keys else "ปิด"), "เซฟแล้วกลับเมนู"]
 
 
 func adv_stat_rows() -> Array:
 	var r := []
 	for s: String in Adv.STATS:
 		r.append("%s %d   (%s)" % [Adv.STAT_TH[s][0], adv.a.stats[s], Adv.STAT_TH[s][1]])
-	return r + ["กลับไปเล่น"]
+	return r + ["กระเป๋า", "กลับไปเล่น"]
 
 
 func _adv_pick() -> void:
@@ -283,6 +287,7 @@ func _rows() -> int:
 		"advsel": return adv_rows().size()
 		"advpause": return adv_pause_rows().size()
 		"advstat": return adv_stat_rows().size()
+		"advbag": return BAG_AT + Adv.BAG
 	return 0
 
 
@@ -320,16 +325,22 @@ func _confirm() -> void:
 			match cursor:
 				0: _adv_resume()
 				1: _adv_stats()
-				2:
+				2: _adv_bag()
+				3:
 					adv.a._revive()
 					_adv_resume()
-				3: toggle_keys()
-				4: to_menu()
+				4: toggle_keys()
+				5: to_menu()
+		"advbag":
+			if not _bag_use():
+				sfx("block", 0.8, -6.0)
 		"advstat":
 			if cursor < Adv.STATS.size():
 				if adv.a.spend(Adv.STATS[cursor]):
 					adv.save()
 					sfx("clear", 1.4)
+			elif cursor == Adv.STATS.size():
+				_adv_bag()
 			else:
 				_adv_resume()
 		"select":
@@ -358,8 +369,61 @@ func _adv_stats() -> void:
 	cursor = 0
 
 
+func _adv_bag() -> void:
+	screen = "advbag"
+	cursor = BAG_AT if not adv.a.bag.is_empty() else 0
+	bag_sure = -1
+	adv.a.news = false
+
+
+## The bag screen has three columns: what is worn with two buttons below, and the bag in two columns of six.
+func _bag_use() -> bool:
+	var a := adv.a
+	bag_sure = -1
+	if cursor < BAG_SLOTS.size():
+		if not a.take_off(BAG_SLOTS[cursor]):
+			return false
+	elif cursor == BAG_SLOTS.size():
+		a.tidy()
+	elif cursor < BAG_AT:
+		_adv_resume()
+		return true
+	elif not a.wear(cursor - BAG_AT):
+		return false
+	adv.save()
+	return true
+
+
+## Good things ask twice.
+func _bag_scrap() -> void:
+	var i := cursor - BAG_AT
+	if i < 0 or i >= adv.a.bag.size():
+		return
+	if int(adv.a.bag[i]["rare"]) >= 2 and bag_sure != i:
+		bag_sure = i
+		sfx("select", 0.8)
+		return
+	bag_sure = -1
+	adv.a.scrap(i)
+	adv.save()
+	sfx("splat", 1.2, -6.0)
+
+
+func _bag_move(dx: int, dy: int) -> void:
+	var col := 0 if cursor < BAG_AT else 1 + (cursor - BAG_AT) / 6
+	var row := cursor if col == 0 else (cursor - BAG_AT) % 6
+	col = posmod(col + dx, 3)
+	row = posmod(row + dy, BAG_AT if col == 0 else 6) if dx == 0 else mini(row, 5)
+	cursor = row if col == 0 else BAG_AT + (col - 1) * 6 + row
+	bag_sure = -1
+	sfx("select")
+
+
 func _change(d: int) -> void:
-	if screen == "advpause" and cursor == 3:
+	if screen == "advbag":
+		_bag_move(d, 0)
+		return
+	if screen == "advpause" and cursor == 4:
 		toggle_keys()
 		sfx("select", 1.2)
 	if screen == "advsel" and cursor == 0:
@@ -388,7 +452,7 @@ func _back() -> void:
 			screen = "advpause"
 			cursor = 0
 			sfx("select")
-		"advpause", "advstat": _adv_resume()
+		"advpause", "advstat", "advbag": _adv_resume()
 		"pause": screen = "fight"
 		"fight":
 			screen = "pause"
@@ -408,7 +472,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			toggle_keys()
 		elif k == KEY_ESCAPE:
 			_back()
-		elif k == KEY_TAB and screen in ["adv", "advstat"]:
+		elif k == KEY_B and screen in ["adv", "advbag"]:
+			if screen == "adv":
+				_adv_bag()
+			else:
+				_adv_resume()
+		elif k in [KEY_K, KEY_X, KEY_DELETE] and screen == "advbag":
+			_bag_scrap()
+		elif k == KEY_TAB and screen in ["adv", "advstat", "advbag"]:
 			if screen == "adv":
 				_adv_stats()
 			else:
@@ -425,7 +496,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif k in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_J, KEY_Z]: _confirm()
 	elif e is InputEventJoypadButton and e.pressed:
 		if e.button_index == JOY_BUTTON_START: _back()
-		elif screen in ["adv", "advstat"] and e.button_index == JOY_BUTTON_BACK:
+		elif screen == "advbag" and e.button_index == JOY_BUTTON_X:
+			_bag_scrap()
+		elif screen in ["adv", "advstat", "advbag"] and e.button_index == JOY_BUTTON_BACK:
 			if screen == "adv":
 				_adv_stats()
 			else:
@@ -451,15 +524,21 @@ func _unhandled_input(e: InputEvent) -> void:
 			if h[0].has_point(e.position):
 				if cursor != h[1]:
 					cursor = h[1]
+					bag_sure = -1
 					sfx("select")
 				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 					_confirm()
+				elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and screen == "advbag":
+					_bag_scrap()
 				return
 		if screen == "help" and e is InputEventMouseButton and e.pressed:
 			_back()
 
 
 func _move(d: int) -> void:
+	if screen == "advbag":
+		_bag_move(0, d)
+		return
 	if _rows() > 0:
 		cursor = posmod(cursor + d, _rows())
 		sfx("select")
@@ -598,6 +677,8 @@ func _react(e: Dictionary) -> void:
 			var lv: int = e["lv"]
 			var c: int = e["combo"]
 			var att: int = 1 - int(e["id"])
+			if e.get("soft", false):
+				lv = 1  # quick punches of a flurry must not hide it behind flashes
 			fx.hit(pos, lv, e.get("ex", false), sim.p[e["id"]].ch)
 			models[e["id"]].impact(0.3 + lv * 0.2)
 			shake = maxf(shake, [0.05, 0.03, 0.1, 0.17, 0.09][lv])
@@ -628,6 +709,11 @@ func _react(e: Dictionary) -> void:
 		"ex":
 			sfx("dash", 1.5)
 			fx.flare(pos + Vector3(0, 0, 0.5), 2.6, Color(1, 0.3, 0.1), 0.3)
+		"scoop":
+			hud.shout("งัด x%d!" % e["n"], Color(1, 0.8, 0.25))
+			sfx("jump", minf(1.8, 1.1 + e["n"] * 0.07), -4.0)
+			fx.flare(Vector3(e["x"], 0.3, 0.5), 2.4, Color(1, 0.75, 0.25), 0.3)
+			fx.burst(Vector3(e["x"], 0.1, 0.3), "crumb", 16, 7.0)
 		"sdash":
 			sfx("dash", 1.3, -1.0)
 			hud.shout("ซอสแดช!", Color(1, 0.4, 0.2))

@@ -40,6 +40,7 @@ var shake := 0.0
 var clock := 0.0
 var held := {}
 var using_pad := false
+var in_hand := ""  # weapon and rarity the model is holding
 var mobs := {}  # id -> {node, body, mats, mob, ...}
 var marks := {}
 var loot_nodes := {}
@@ -1278,12 +1279,18 @@ func _react(e: Dictionary) -> void:
 			g.sfx("select", 1.4)
 			if e["kind"] == "gear":
 				var q: Dictionary = e["gear"]
-				var info: Array = Adv.GEAR[q["k"]]
-				_say(("สวม %s (%s) %s +%s%%" % [info[0], Adv.RARITY[q["rare"]], info[1], q["v"]]) if e["better"] else ("%s ของเดิมดีกว่า แปลงเป็น EXP" % info[0]), rare_col(q["rare"]))
+				var s := "%s (%s) %s" % [Adv.title_of(q), Adv.RARITY[q["rare"]], Adv.boost_of(q)]
+				match e["to"]:
+					"worn": _say("ใส่ " + s, rare_col(q["rare"]))
+					"xp": _say("กระเป๋าเต็ม ย่อย %s เป็น EXP" % Adv.title_of(q), rare_col(q["rare"]))
+					_: _say("ได้ " + s + ("  ดีกว่าที่ใส่อยู่!" if a.beats(q) else ""), rare_col(q["rare"]))
 			elif e["kind"] == "heart":
 				_num(pos, "+เลือด", Color(0.5, 1, 0.5))
 			else:
 				_num(pos, "+ซอส", Color(1, 0.4, 0.2))
+		"full":
+			g.sfx("block", 0.8, -6.0)
+			_say("กระเป๋าเต็ม! กด %s จัดของก่อน" % ("Back" if using_pad else "B"), Hud.RED.lightened(0.3))
 		"crack":
 			g.sfx("break", 1.3, -5.0)
 			fx.burst(pos, "ice", 26, 8.0)
@@ -1380,6 +1387,15 @@ func _process(dt: float) -> void:
 	_camera(dt, live)
 
 
+## Shows what is in the hand now.
+func _weapon() -> void:
+	var w: Dictionary = a.gear.get("weapon", {})
+	var tag := "" if w.is_empty() else "%s%d" % [w["k"], w["rare"]]
+	if tag != in_hand:
+		in_hand = tag
+		model.hold(w.get("k", ""), rare_col(w.get("rare", 0)))
+
+
 func _actors(dt: float) -> void:
 	var p := a.p
 	pivot.position = Vector3(p.pos.x, 0, p.pos.y)
@@ -1392,6 +1408,8 @@ func _actors(dt: float) -> void:
 	vf.meter = p.meter
 	vf.move = p.move
 	vf.m = p.m
+	vf.atk_id = a.atk_id
+	_weapon()
 	vf.contact = 2 if p.contact else 0
 	vf.state = p.state
 	vf.t = p.t
@@ -1549,8 +1567,11 @@ func _make_loot(l: Adv.Loot) -> Node3D:
 			Kit.add(n, Kit.tube(0.14, 0.03, 0.25), Kit.mat(Color(0.95, 0.93, 0.88), 0.4), Vector3(0, 0.34, 0))
 		_:
 			var c := rare_col(l.gear["rare"])
-			Kit.add(n, Kit.tube(0.26, 0.22, 0.55, 8), Kit.mat(c, 0.3))
-			Kit.add(n, Kit.ball(0.22, 0.8), Kit.mat(Color(0.6, 0.62, 0.68), 0.3), Vector3(0, 0.3, 0))
+			if Adv.WEAPONS.has(l.gear["k"]):
+				n.add_child(Kit.weapon(l.gear["k"], c))
+			else:
+				Kit.add(n, Kit.tube(0.26, 0.22, 0.55, 8), Kit.mat(c, 0.3))
+				Kit.add(n, Kit.ball(0.22, 0.8), Kit.mat(Color(0.6, 0.62, 0.68), 0.3), Vector3(0, 0.3, 0))
 			var g2 := OmniLight3D.new()
 			g2.light_color = c
 			g2.omni_range = 2.5

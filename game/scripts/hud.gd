@@ -231,16 +231,21 @@ func _training() -> void:
 	var r: Array = routes[g.mission]
 	var y := 150.0
 	var gap := 30.0 if r.size() < 12 else 26.0
-	slab(Rect2(50, y - 6, 270, 74 + r.size() * gap), Color(INK, 0.78))
+	# long routes scroll along with the player
+	var rows := mini(r.size(), 14)
+	var top := clampi(g.progress - 6, 0, r.size() - rows)
+	slab(Rect2(50, y - 6, 270, 74 + rows * gap), Color(INK, 0.78))
 	text("โจทย์ %d/%d %s" % [g.mission + 1, routes.size(), "✔" if g.cleared.get(g.mission, false) else ""], Vector2(66, y + 26), 24, GOLD, 0, 0)
-	for i in r.size():
+	for i in range(top, top + rows):
 		var on: bool = i < g.progress
-		var yy := y + 58 + i * gap
+		var yy := y + 58 + (i - top) * gap
 		if i == g.progress:
 			slab(Rect2(56, yy - 21, 258, 28), Color(RED, 0.55))
 		text(("✔ " if on else "%d. " % (i + 1)) + Moves.STEP_TH[r[i]], Vector2(70, yy), 20, Color(0.5, 1, 0.5) if on else CREAM, 0, 0)
-		if r[i] == "jL" and i > 0 and r[i - 1] == "dH":
+		if r[i] == "jL" and i > 0 and r[i - 1] in ["dH", "dS"]:
 			text("กด ↑ ค้างไว้ก่อน", Vector2(190, yy), 15, GOLD, 0, 0, plain)
+		elif r[i] == "dS" and i > 0 and r[i - 1] in ["S", "jS"]:
+			text("รอใกล้ถึงพื้น", Vector2(190, yy), 15, GOLD, 0, 0, plain)
 	text("Tab โจทย์ถัดไป   T ดูตัวอย่าง   G คู่ซ้อม: %s   R เริ่มใหม่   Esc เมนู" % g.DUMMY[g.dummy], Vector2(W / 2, 640), 18, CREAM, 1, 5, plain)
 	if g.demo_bot != null:
 		text("กำลังสาธิต", Vector2(W / 2, 604), 28, GOLD if fmod(g.clock, 0.8) < 0.5 else CREAM, 1, 8)
@@ -313,9 +318,10 @@ func _help() -> void:
 		"โดนคอมโบอยู่: กดปุ่มซูเปอร์ = ระเบิดแป้งหนี ใช้ได้ยกละครั้ง",
 		"กดทิศเดียวกัน 2 ครั้งเร็วๆ = วิ่ง / ถอยเร็ว      H = เปิด/ปิดปุ่มบนจอ",
 		"วิงซ์: กดซอสแดชตอนลอย = แดชกลางอากาศฟรี 2 ครั้ง      น่องบิ๊ก: พิเศษ = จับทุ่ม กันไม่ได้ จับกลางคอมโบได้",
+		"ไก่ป๊อบ: พิเศษ = รัวหมัด ใช้ได้ทั้งบนพื้นและกลางอากาศ   ↓+พิเศษ = ยกลอย ศัตรูใกล้ถึงพื้นก็ยกซ้ำวนได้ (แมตช์ละ 8 รอบต่อคอมโบ)",
 	]
 	for i in lines.size():
-		text(lines[i], Vector2(110, 384 + i * 36), 20, CREAM, 0, 0)
+		text(lines[i], Vector2(110, 380 + i * 33), 20, CREAM, 0, 0)
 	text("Esc / Enter กลับ", Vector2(W / 2, 694), 19, GOLD, 1, 0)
 
 

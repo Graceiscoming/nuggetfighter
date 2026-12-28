@@ -10,6 +10,7 @@ const MAX_SEP := 8.4
 const GRAV := 0.0105
 const BUFFER := 10
 const ROUND_TICKS := 5940
+const SCOOPS := 8  # laps of a scoop loop before the victim gets heavy again
 const KEYS := ["l", "h", "s", "throw", "dash", "sup"]
 
 
@@ -32,6 +33,7 @@ class F:
 	var hp := 1000
 	var max_hp := 1000
 	var airdash := 0  # free air dashes left this jump
+	var flurried := false  # the one air flurry of this jump is spent
 	var armored := false  # armour already used up by this move
 	var grab: Dictionary = {}  # the throw currently holding this fighter's victim
 	var meter := 50.0
@@ -63,6 +65,7 @@ class F:
 	var combo_dmg := 0
 	var log: Array = []
 	var juggle := 0
+	var scoops := 0
 	var bounced := false
 	var wall := false
 
@@ -208,6 +211,7 @@ func _end_combo(f: F) -> void:
 	f.combo_dmg = 0
 	f.log = []
 	f.juggle = 0
+	f.scoops = 0
 	f.bounced = false
 	f.wall = false
 	if training:
@@ -375,6 +379,7 @@ func _jump(f: F, vx: float) -> void:
 	f.vy = 0.2
 	f.y = 0.01
 	f.crouch = false
+	f.flurried = false
 	f.airdash = Moves.CHARS[f.ch].get("airdash", 0)
 	_ready_up(f)
 	ev("jump", f)
@@ -466,6 +471,8 @@ func _act(f: F) -> bool:
 
 
 func _can(f: F, n: String) -> bool:
+	if n == "jS" and f.flurried:
+		return false
 	if f.state != ATK:
 		return true
 	if n == "throw" or n == "super":
@@ -495,6 +502,7 @@ func _start(f: F, n: String, key: String) -> void:
 	f.inv = f.m.get("inv", 0)
 	_go(f, ATK)
 	if n == "jS":
+		f.flurried = f.m.has("hits")
 		f.vy = maxf(f.vy, 0.03)
 	ev("swing", f, {"lv": f.m["lv"]})
 
@@ -682,7 +690,7 @@ func _hit(a: F, v: F, m: Dictionary, n: String, ex: bool, hitn: int, from_x: flo
 		_end_combo(v)
 	v.ex = false
 	v.combo += 1
-	var scale := _scale(v.combo)
+	var scale := _scale(v.combo, 0.2 if v.scoops > 0 else 0.3)
 	var dmg := roundi(float(m["dmg"]) * scale * power)
 	if hitn == 0:
 		v.log.append(n)
@@ -697,6 +705,9 @@ func _hit(a: F, v: F, m: Dictionary, n: String, ex: bool, hitn: int, from_x: flo
 		v.y = maxf(v.y, 0.1)
 		v.vy = 0.045
 		v.vx = clampf((a.x + a.face * 1.2 - v.x) * 0.05, -0.08, 0.08) if m.has("mv") else 0.0
+		if a.air and not m.has("rise"):  # an air flurry keeps both of them up, level with each other
+			a.vy = 0.045
+			v.vy = clampf(0.045 + (a.y - v.y) * 0.06, 0.0, 0.1)
 		_go(v, AIRHIT)
 	elif m.get("slam", false) and was_air:
 		v.juggle += 1
@@ -704,6 +715,10 @@ func _hit(a: F, v: F, m: Dictionary, n: String, ex: bool, hitn: int, from_x: flo
 		v.vx = dir * 0.05
 		_go(v, AIRHIT)
 	elif m.has("launch") or was_air or v.hp <= 0:
+		if was_air and m.get("scoop", false) and (training or v.scoops < SCOOPS):
+			v.scoops += 1
+			v.juggle = 0
+			ev("scoop", v, {"n": v.scoops})
 		var first := v.juggle == 0
 		v.juggle += 1
 		v.air = true
@@ -713,10 +728,10 @@ func _hit(a: F, v: F, m: Dictionary, n: String, ex: bool, hitn: int, from_x: flo
 			v.vx = dir * float(m["kb"])
 			v.wall = m.get("wall", false)
 		else:
-			v.vy = 0.085 if not v.hp <= 0 else 0.14
+			v.vy = float(m.get("pop", 0.085)) if not v.hp <= 0 else 0.14
 			v.vx = dir * 0.03
 		if a.air and not m.has("rise"):
-			a.vy = maxf(a.vy, 0.06)
+			a.vy = -0.05 if m.has("pop") else maxf(a.vy, 0.06)
 			a.vx = v.vx
 		_go(v, AIRHIT)
 	else:
@@ -728,12 +743,12 @@ func _hit(a: F, v: F, m: Dictionary, n: String, ex: bool, hitn: int, from_x: flo
 	stop = [0, 6, 10, 11, 5][lv] if last else 3
 	if v.hp <= 0:
 		stop = 22
-	ev("hit", v, {"dmg": dmg, "lv": lv, "combo": v.combo, "hy": clampf(v.y + 1.0, 0.4, 3.5), "ex": ex, "n": n})
+	ev("hit", v, {"dmg": dmg, "lv": lv, "combo": v.combo, "hy": clampf(v.y + 1.0, 0.4, 3.5), "ex": ex, "n": n, "soft": lv == 3 and not last})
 
 
-## Combo damage falls 10% per hit from the third on, down to 30%.
-func _scale(hit_no: int) -> float:
-	return 1.0 if hit_no <= 2 else maxf(0.3, 1.0 - 0.1 * (hit_no - 2))
+## Combo damage falls 10% per hit from the third on, down to 30% (20% once scooped, laps are for show).
+func _scale(hit_no: int, least := 0.3) -> float:
+	return 1.0 if hit_no <= 2 else maxf(least, 1.0 - 0.1 * (hit_no - 2))
 
 
 func _damage(a: F, v: F, dmg: int, _n: String) -> void:

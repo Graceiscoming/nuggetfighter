@@ -13,11 +13,16 @@ func _ready() -> void:
 	g.music.stop()
 	AudioServer.set_bus_mute(0, true)
 	DirAccess.make_dir_recursive_absolute("user://cap")
-	if "keys" in OS.get_cmdline_user_args():
+	if "advgear" in OS.get_cmdline_user_args():
+		await gear_tour(OS.get_cmdline_user_args()[-1])
+	elif "keys" in OS.get_cmdline_user_args():
 		n = 80
 		await keys_tour()
 	elif "sheet" in OS.get_cmdline_user_args():
 		await sheet()
+	elif "pop" in OS.get_cmdline_user_args():
+		n = 150
+		await pop_tour()
 	elif "new" in OS.get_cmdline_user_args():
 		n = 100
 		await new_tour()
@@ -36,6 +41,9 @@ func _ready() -> void:
 	elif "adv2boss" in OS.get_cmdline_user_args():
 		n = 330
 		await fridge_boss_tour()
+	elif "advbag" in OS.get_cmdline_user_args():
+		n = 500
+		await bag_tour()
 	elif "advcast" in OS.get_cmdline_user_args():
 		n = 260
 		await cast_tour()
@@ -242,6 +250,37 @@ func train_tour() -> void:
 	await snap("fries_thrust")
 
 
+# the popcorn chicken's scoop loop, move by move, and its super
+func pop_tour() -> void:
+	g.mode = "train"
+	g.pick = [4, 0]
+	g.start_match()
+	g.mission = 4
+	await tap(KEY_T)
+	for want in [3, 6, 7, 8, 9, 11]:
+		await until(func() -> bool: return g.sim.p[1].combo >= want, 600)
+		await wait(4)
+		await snap("pop_hit%d" % want)
+	g.mission = 0
+	await tap(KEY_T)
+	for want in [4, 5, 7, 8]:
+		await until(func() -> bool: return g.sim.p[1].combo >= want, 600)
+		await wait(4)
+		await snap("pop_ground%d" % want)
+	g.mission = 3
+	await tap(KEY_T)
+	await until(func() -> bool: return g.sim.p[1].combo >= 9, 500)
+	await snap("pop_super")
+	g.pick = [4, 4]
+	g._show_picks()
+	g.screen = "select"
+	await wait(30)
+	await snap("pop_select")
+	g.screen = "help"
+	await wait(3)
+	await snap("pop_help")
+
+
 # the longest routes of drumstick and wing, played by the demo bot
 func new_tour() -> void:
 	g.mode = "train"
@@ -308,7 +347,7 @@ func adv_tour() -> void:
 
 # adventure moves of every fighter
 func cast_tour() -> void:
-	for c in 4:
+	for c in g.CH.size():
 		g.pick[0] = c
 		g.start_adv(true)
 		var v: AdvView = g.adv
@@ -333,6 +372,102 @@ func cast_tour() -> void:
 			await wait(60)
 		g.to_menu()
 		await wait(3)
+
+
+# one fighter with every weapon: --capture advgear <fighter>
+func gear_tour(ch: String) -> void:
+	g.pick[0] = g.CH.find(ch)
+	g.start_adv(true)
+	var v: AdvView = g.adv
+	g.adv_hud.modulate.a = 0.0
+	v.a.lv = 10
+	v.a._refit()
+	v.a.mobs.clear()
+	v.a.respawns.clear()
+	var sheet_of := Image.create(8 * 300, 3 * 330, false, Image.FORMAT_RGB8)
+	var at := 0
+	for w: String in Adv.WEAPONS:
+		v.a.gear["weapon"] = {"k": w, "lv": 3, "rare": 2, "v": 5.0}
+		v.a._arm()
+		for move in ["idle", "run", "L", "H", "dH", "S", "jH", "super"]:
+			var p := v.a.p
+			p.pos = Vector2(28, -1)
+			p.dir = Vector2(1, 0)
+			p.air = move == "jH"
+			p.y = 0.8 if p.air else 0.0
+			p.vy = 0.05
+			p.inv = 0
+			v.a._ready_up()
+			v.yaw = -0.2
+			v.pitch = 0.2
+			v.zoom = 6.5
+			v.cam_at = Vector3(28.6, 1.1, 1)
+			if move == "run":
+				p.running = true
+			await wait(14)
+			if not move in ["idle", "run"]:
+				v.a._start(move, Adv.In.new())
+				await wait(int(p.m["s"]) + (12 if move == "super" else 3))
+			v.zoom = 6.5
+			await wait(1)
+			await RenderingServer.frame_post_draw
+			var shot := get_viewport().get_texture().get_image()
+			shot.convert(Image.FORMAT_RGB8)
+			var side := shot.get_height() * 0.8
+			shot = shot.get_region(Rect2i(int((shot.get_width() - side) / 2), int(side * 0.1), int(side), int(side * 1.1)))
+			shot.resize(300, 330)
+			sheet_of.blit_rect(shot, Rect2i(0, 0, 300, 330), Vector2i(at % 8 * 300, at / 8 * 330))
+			at += 1
+			await wait(3)
+			if v.a.busy():
+				v.a._ready_up()
+	sheet_of.save_jpg("user://cap/gear_%s.jpg" % ch, 0.9)
+
+
+# the bag, with real key presses
+func bag_tour() -> void:
+	g.pick[0] = 0
+	g._adv_pick()
+	g.start_adv(true)
+	await wait(20)
+	var a: Adv = g.adv.a
+	a.gain(6000)
+	a.mobs.clear()
+	for q in [["fork", 0, 4.2], ["salt", 1, 8.1], ["cheese", 0, 5.0], ["knives", 1, 6.4], ["spatula", 3, 14.8], ["salt", 2, 12.5], ["salt", 0, 3.1], ["pepper", 2, 11.0], ["mayo", 1, 7.7], ["cheese", 0, 2.0]]:
+		a.take({"k": q[0], "lv": 7, "rare": q[1], "v": q[2]})
+	await wait(20)
+	await snap("hud")
+	await tap(KEY_B)
+	print("bag open: ", g.screen == "advbag")
+	await snap("bag")
+	await tap(KEY_S)
+	await wait(4)
+	await snap("bag_spatula")
+	await tap(KEY_K)
+	print("asks before scrapping a legend: ", a.bag.size() == 5)
+	await wait(4)
+	await snap("bag_sure")
+	await tap(KEY_J)
+	print("spatula worn: ", a.gear["weapon"]["k"] == "spatula")
+	await tap(KEY_D)
+	await tap(KEY_D)
+	print("wraps to the worn column: ", g.cursor < 7)
+	g.cursor = 5
+	await tap(KEY_ENTER)
+	print("tidied: ", a.gear["salt"]["v"] == 12.5 and a.bag.size() == 2)
+	await wait(4)
+	await snap("bag_tidy")
+	await tap(KEY_B)
+	await wait(10)
+	print("back to the game: ", g.screen == "adv", "  held: ", g.adv.in_hand)
+	await snap("bag_back")
+	await tap(KEY_TAB)
+	await wait(4)
+	await snap("stats2")
+	await tap(KEY_ESCAPE)
+	await tap(KEY_ESCAPE)
+	await wait(4)
+	await snap("pause2")
 
 
 # adventure, from a level 7 save on the boss's doorstep
@@ -547,7 +682,7 @@ func match_tour() -> void:
 func sheet() -> void:
 	g.show_keys = false
 	var shots := ["idle", "L", "dL", "H", "dH", "S", "fS", "dS", "jL", "jH", "jS", "throw", "super", "hit", "air", "down", "block", "dizzy", "win", "bites"]
-	var base := 2 if "second" in OS.get_cmdline_user_args() else 0
+	var base := 3 if "third" in OS.get_cmdline_user_args() else (2 if "second" in OS.get_cmdline_user_args() else 0)
 	n = base * 10
 	for side in 2:
 		g.pick = [base + side, base + 1 - side]

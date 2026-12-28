@@ -25,12 +25,14 @@ func _draw() -> void:
 			_banner()
 		"advstat":
 			_stats()
+		"advbag":
+			_bag()
 		"advpause":
 			_status()
 			_dim(0.6)
 			text("พัก", Vector2(W / 2, 200), 64, GOLD, 1, 14)
 			_items(g.adv_pause_rows(), 425, 240)
-			text("เกมเซฟให้อัตโนมัติทุกครั้งที่เวลอัป จบภารกิจ และพักที่แคมป์", Vector2(W / 2, 560), 20, CREAM, 1, 6)
+			text("เกมเซฟให้อัตโนมัติทุกครั้งที่เวลอัป จบภารกิจ และพักที่แคมป์", Vector2(W / 2, 624), 20, CREAM, 1, 6)
 
 
 func _advsel() -> void:
@@ -216,6 +218,7 @@ func _keys_adv(v: AdvView) -> void:
 		["RB" if pad else "I", "แดชหลบ", 66, v.held.get("dash", false), none],
 		["RT" if pad else "O", sup, 66, v.held.get("sup", false), Color(GOLD, pulse) if a.p.meter >= 100.0 and a.knows("super") else none],
 		["LB" if pad else "U", "ดื่มซอส x%d" % a.potions, 82, v.held.get("heal", false), Color(0.4, 1, 0.4, pulse) if a.potions > 0 and a.p.hp < a.p.max_hp * 0.4 else none],
+		["Back" if pad else "B", "กระเป๋า", 66, false, Color(GOLD, pulse) if a.news else none],
 		["Back" if pad else "Tab", "อัปเวล", 66, false, Color(GOLD, pulse) if a.points > 0 else none],
 	]
 	var total := 0.0
@@ -237,22 +240,102 @@ func _keys_adv(v: AdvView) -> void:
 		x += c[2]
 
 
+func _slot_name(k: String) -> String:
+	return "อาวุธ" if k == "weapon" else Adv.GEAR[k][0]
+
+
+func _cell(r: Rect2, i: int, q: Dictionary, empty: String) -> void:
+	var on: bool = g.cursor == i
+	draw_rect(r, Color(RED, 0.8) if on else Color(INK, 0.8))
+	draw_rect(r, GOLD if on else Color(CREAM, 0.25), false, 3.0 if on else 1.5)
+	hot.append([r, i])
+	if q.is_empty():
+		text(empty, r.position + Vector2(18, 36), 20, Color(CREAM, 0.4), 0, 0)
+		return
+	var col := AdvView.rare_col(q["rare"])
+	draw_rect(Rect2(r.position, Vector2(7, r.size.y)), col)
+	text(Adv.title_of(q), r.position + Vector2(18, 25), 21, col, 0, 4)
+	text("%s   %s" % [Adv.boost_of(q), Adv.RARITY[q["rare"]]], r.position + Vector2(18, 48), 16, CREAM, 0, 0)
+
+
+func _bag() -> void:
+	_dim(0.82)
+	var a: Adv = g.adv.a
+	var pad: bool = g.adv.using_pad
+	text("กระเป๋า", Vector2(W / 2, 74), 48, GOLD, 1, 12)
+	text("ใส่อยู่", Vector2(90, 112), 24, GOLD, 0, 6)
+	text("ในกระเป๋า %d/%d" % [a.bag.size(), Adv.BAG], Vector2(500, 112), 24, RED.lightened(0.3) if a.bag.size() >= Adv.BAG else GOLD, 0, 6)
+	for i in g.BAG_SLOTS.size():
+		var k: String = g.BAG_SLOTS[i]
+		_cell(Rect2(90, 126 + i * 64, 340, 58), i, a.gear.get(k, {}), "%s: ว่าง" % _slot_name(k))
+	for i in 2:
+		var r := Rect2(90, 456 + i * 48, 340, 42)
+		var at: int = g.BAG_SLOTS.size() + i
+		draw_rect(r, RED if g.cursor == at else Color(INK, 0.8))
+		draw_rect(r, GOLD if g.cursor == at else Color(CREAM, 0.25), false, 2.0)
+		text(["จัดเครื่องปรุงให้เลย", "กลับไปเล่น"][i], r.get_center() + Vector2(0, 8), 21, CREAM, 1, 0)
+		hot.append([r, at])
+	for i in Adv.BAG:
+		var q: Dictionary = a.bag[i] if i < a.bag.size() else {}
+		var r := Rect2(500 + i / 6 * 352, 126 + i % 6 * 64, 340, 58)
+		_cell(r, g.BAG_AT + i, q, "")
+		if not q.is_empty() and a.beats(q):
+			text("▲", r.position + Vector2(322, 36), 20, Color(0.5, 1, 0.5), 1, 4)
+	_bag_note(a, Rect2(90, 562, 1102, 90))
+	text(("A ใส่ / ถอด   X ย่อยเป็น EXP   Start กลับ" if pad else "WASD เลือก   Enter / J ใส่ หรือถอด   K ย่อยเป็น EXP   B / Esc กลับไปเล่น"), Vector2(W / 2, 692), 18, CREAM, 1, 5, plain)
+
+
+## What the thing under the cursor does, and how it compares.
+func _bag_note(a: Adv, r: Rect2) -> void:
+	draw_rect(r, Color(INK, 0.85))
+	draw_rect(r, Color(CREAM, 0.3), false, 1.5)
+	var at := r.position + Vector2(20, 34)
+	var i: int = g.cursor
+	var inside: bool = i >= g.BAG_AT
+	var q := {}
+	if inside and i - g.BAG_AT < a.bag.size():
+		q = a.bag[i - g.BAG_AT]
+	elif i < g.BAG_SLOTS.size():
+		q = a.gear.get(g.BAG_SLOTS[i], {})
+	elif i == g.BAG_SLOTS.size():
+		text("ใส่เครื่องปรุงชิ้นที่ดีที่สุดให้ แล้วย่อยชิ้นที่แย่กว่าเป็น EXP  (ไม่ยุ่งกับอาวุธ)", at, 21, CREAM, 0, 0)
+	if q.is_empty():
+		return
+	var weapon := Adv.WEAPONS.has(q["k"])
+	var line := "%s  เวล %d" % [Adv.title_of(q), q["lv"]]
+	if weapon:
+		line += "   " + Adv.WEAPONS[q["k"]]["note"]
+	text(line, at, 22, AdvView.rare_col(q["rare"]), 0, 0)
+	if not inside:
+		if a.bag.size() >= Adv.BAG:
+			text("กระเป๋าเต็ม ถอดไม่ได้", at + Vector2(0, 34), 19, RED.lightened(0.3), 0, 0)
+		return
+	if g.bag_sure == i - g.BAG_AT:
+		text("ของ%s! กดย่อยอีกครั้งเพื่อยืนยัน" % Adv.RARITY[q["rare"]], at + Vector2(0, 34), 20, RED.lightened(0.3), 0, 0)
+		return
+	var worn: Dictionary = a.gear.get(Adv.slot_of(q), {})
+	var diff := float(q["v"]) - float(worn.get("v", 0.0))
+	text("เทียบกับที่ใส่อยู่ %+.1f%%     ย่อยได้ %d EXP" % [diff, Adv.worth(q)], at + Vector2(0, 34), 19, Color(0.5, 1, 0.5) if diff > 0 else CREAM, 0, 0)
+	if weapon:
+		var w: Dictionary = Adv.WEAPONS[q["k"]]
+		text("แรง x%.2f   ไกล +%.1f   กว้าง x%.1f   เร็ว x%.2f   ทำเสียหลัก x%.1f" % [w["dmg"], w["reach"], w["wide"], 1.0 / w["slow"], w["stagger"]], at + Vector2(480, 34), 19, GOLD, 0, 0)
+
+
 func _stats() -> void:
 	_dim(0.8)
 	var a: Adv = g.adv.a
 	text("ตัวละคร  เวล %d" % a.lv, Vector2(W / 2, 108), 46, GOLD, 1, 12)
 	text("แต้มเหลือ %d" % a.points, Vector2(330, 160), 28, Color(0.6, 1, 0.5) if a.points > 0 else CREAM, 1, 7)
-	_items(g.adv_stat_rows(), 90, 180, 62, 480)
+	_items(g.adv_stat_rows(), 90, 176, 54, 480)
 	text("ค่าพลัง", Vector2(640, 160), 26, GOLD, 0, 6)
 	var rows := ["เลือด  %d" % a.p.max_hp, "ดาเมจ  x%.2f" % a.power(), "คริติคอล  %d%%" % int(a.crit() * 100), "ล้มมอนสเตอร์  %d ตัว" % a.kills, "คอมโบสูงสุด  %d ฮิต" % a.best]
 	for i in rows.size():
 		text(rows[i], Vector2(640, 196 + i * 30), 21, CREAM, 0, 5)
-	text("เครื่องปรุงที่สวม", Vector2(930, 160), 26, GOLD, 0, 6)
+	text("ของที่ใส่อยู่", Vector2(930, 160), 26, GOLD, 0, 6)
 	var i := 0
-	for k: String in Adv.GEAR:
-		var info: Array = Adv.GEAR[k]
+	for k: String in g.BAG_SLOTS:
 		var has := a.gear.has(k)
-		text("%s  %s" % [info[0], ("%s +%s%% (%s)" % [info[1], a.gear[k]["v"], Adv.RARITY[a.gear[k]["rare"]]]) if has else "ยังไม่มี"], Vector2(930, 196 + i * 30), 21, AdvView.rare_col(a.gear[k]["rare"]) if has else Color(CREAM, 0.5), 0, 5)
+		text(("%s  %s (%s)" % [Adv.title_of(a.gear[k]), Adv.boost_of(a.gear[k]), Adv.RARITY[a.gear[k]["rare"]]]) if has else "%s  ยังไม่มี" % _slot_name(k), Vector2(930, 196 + i * 30), 18, AdvView.rare_col(a.gear[k]["rare"]) if has else Color(CREAM, 0.5), 0, 5)
 		i += 1
 	text("คอมโบ", Vector2(640, 400), 26, GOLD, 0, 6)
 	var tips := [["J J J K", 0], ["J J J K K → Space → J J K L  งัดลอยแล้วตามไปทุบ", 2], ["J J J K L  จบด้วยท่าพิเศษ", 3], ["วิ่ง + L  พุ่งเข้าใส่", 4], ["O  ซูเปอร์ (ซอสเต็มหลอด)", 5], ["J J J K K L  สวนขึ้นฟ้า", 6]]

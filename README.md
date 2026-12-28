@@ -1,6 +1,6 @@
 # Nugget Fighter
 
-เกมไฟติ้ง 2.5D 4 ตัวละคร (นักเก็ต เฟรนช์ฟรายส์ น่องบิ๊ก วิงซ์) ทำด้วย Godot 4.8
+เกมไฟติ้ง 2.5D 5 ตัวละคร (นักเก็ต เฟรนช์ฟรายส์ น่องบิ๊ก วิงซ์ ไก่ป๊อบ) ทำด้วย Godot 4.8
 
 สร้างโดย **Graceiscoming**
 
@@ -33,8 +33,10 @@
 ## โหมดผจญภัย
 - กติกาอยู่ใน `game/scripts/adv.gd` (ไม่มีภาพ ทดสอบเดี่ยวๆ ได้) ภาพ/กล้อง/ปุ่ม/เซฟอยู่ใน `adv_view.gd` หน้าจอข้อมูลอยู่ใน `adv_hud.gd`
 - ปรับมอนสเตอร์ ภารกิจ จุดเกิด และท่าที่ปลดล็อก ได้ที่ตารางบนสุดของ `adv.gd` และใน `adv_stages.gd`
+- อาวุธ (ส้อม ตะหลิว มีดคู่) ปรับได้ที่ตาราง `WEAPONS` ใน `adv.gd` โมเดลอยู่ใน `Kit.weapon` กระเป๋าเปิดด้วยปุ่ม B
+- `bash tools/test_adv.sh weapons` ให้บอทเล่นด่าน 2 ครบทุกตัวทุกอาวุธ, `bash tools/shots_adv.sh advbag advgear:nugget` ถ่ายภาพกระเป๋าและท่าถืออาวุธ
 - เซฟ: `%APPDATA%/Godot/app_userdata/Nugget Fighter/adventure_<ตัวละคร>.json`
-- `bash tools/test_adv.sh` ให้บอทเก่งและบอทมือใหม่เล่นจนจบด่านทั้ง 4 ตัว, `bash tools/shots_adv.sh` ถ่ายภาพ
+- `bash tools/test_adv.sh` ให้บอทเก่งและบอทมือใหม่เล่นจนจบด่านทั้ง 5 ตัว, `bash tools/shots_adv.sh` ถ่ายภาพ
 - แผนที่ มอนสเตอร์แต่ละจุด และภารกิจของทุกด่านอยู่ใน `game/scripts/adv_stages.gd` ฉากของด่าน 2 คือ `_shelves` `_fridge` `_plate` ใน `adv_view.gd`
 - `bash tools/test_adv.sh 2` ทดสอบเฉพาะด่าน 2, `bash tools/shots_adv.sh adv2 adv2boss` ถ่ายภาพเฉพาะด่าน 2
 - ด่าน 3 คือ `_hearths` `_night` `_board` `_vent` ใน `adv_view.gd` ส่วนลำดับท่าและลูกน้องของบอสอยู่ใน `PATTERN` กับ `HELPERS` ใน `adv.gd`

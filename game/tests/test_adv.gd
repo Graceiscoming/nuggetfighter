@@ -1,5 +1,5 @@
 extends SceneTree
-## godot --headless --path game -s tests/test_adv.gd -- rules | play:<fighter>:<skill 0 or 1>[:<stage from 0>]
+## godot --headless --path game -s tests/test_adv.gd -- rules | play:<fighter>:<skill 0 or 1>[:<stage from 0>[:<weapon>]]
 
 var bad := 0
 
@@ -16,8 +16,8 @@ func _init() -> void:
 			rules()
 		elif a.begins_with("play:"):
 			var b := a.split(":")  # play:<fighter>:<skill>
-			for s in 2:
-				play(b[1], int(b[2]), s + 1, int(b[3]) if b.size() > 3 else 0)
+			for s in (1 if b.size() > 4 else 2):
+				play(b[1], int(b[2]), s + 1, int(b[3]) if b.size() > 3 else 0, b[4] if b.size() > 4 else "")
 	print("FAILED %d" % bad if bad else "ALL PASSED")
 	quit(1 if bad else 0)
 
@@ -262,15 +262,117 @@ func rules() -> void:
 	var e := Adv.new("wing", 2)
 	e.from_dict({})
 	check(e.lv == 1 and e.quest == 0, "empty save starts fresh")
+	weapons()
 
 
-func play(ch: String, skill: int, s: int, st := 0) -> void:
+func item(k: String, v := 5.0, rare := 0) -> Dictionary:
+	return {"k": k, "lv": 3, "rare": rare, "v": v}
+
+
+func chain(ch: String, w: String) -> int:
+	var c := lab(ch)
+	c.lv = 10
+	if w != "":
+		c.take(item(w))
+	c.mobs[0].state = "down"
+	c.mobs[0].dur = 9999
+	for k in ["l", "l", "l", "h", "h", "s"]:
+		press(c, [k], 18)
+	return c.combo
+
+
+func weapons() -> void:
+	for ch: String in Moves.CHARS:
+		var plain := Adv.moves_for(ch)
+		for w: String in Adv.WEAPONS:
+			var bad_moves := []
+			for n in ["L", "H", "dH", "S", "fS", "dS", "super"]:
+				var b := lab(ch)
+				b.lv = 10
+				b.take(item(w))
+				b.p.target = b.mobs[0]
+				b._start(n, Adv.In.new())
+				b.mobs[0].state = "down"
+				b.mobs[0].dur = 9999
+				press(b, [], 200)
+				if b.mobs[0].hp >= 99999 or b.busy():
+					bad_moves.append(n)
+			var got := chain(ch, w)
+			check(bad_moves.is_empty() and got >= chain(ch, ""), "%s with %s: every move lands, J J J K K L chains as with bare hands (%d hits, %d) %s" % [ch, w, got, chain(ch, ""), bad_moves])
+			var c := lab(ch)
+			c.take(item(w))
+			check(c.moves["super"] == plain["super"], "%s with %s: super unchanged" % [ch, w])
+	var a := lab("nugget")
+	var bare: Dictionary = a.moves["H"].duplicate(true)
+	check(a.take(item("fork")) == "worn" and a.moves["H"]["box"][1] > bare["box"][1] + 0.6, "the first weapon is worn at once and reaches further")
+	check(a.take(item("knives", 9.0)) == "bag" and a.news and a.gear["weapon"]["k"] == "fork", "the next one waits in the bag")
+	check(a.wear(0) and a.gear["weapon"]["k"] == "knives" and a.bag[0]["k"] == "fork" and a.moves["H"]["s"] < bare["s"], "wearing swaps them")
+	check(a.take_off("weapon") and a.moves["H"] == bare and a.bag.size() == 2, "bare hands again after taking it off")
+	a.bag.clear()
+	var before := a.power()
+	a.take(item("salt", 10.0))
+	check(is_equal_approx(a.power() - before, 0.1), "salt still adds damage")
+	for i in Adv.BAG:
+		a.take(item("fork"))
+		a.take(item("fork"))
+	check(a.bag.size() == Adv.BAG - 1 or a.bag.size() == Adv.BAG, "the bag holds no more than it should")
+	while a.bag.size() < Adv.BAG:
+		a.take(item("fork"))
+	var had := a.xp
+	check(a.take(item("knives")) == "" and a.bag.size() == Adv.BAG, "no room: a weapon is not picked up")
+	check(a.take(item("salt", 4.0)) == "xp" and a.xp > had, "no room: a poor seasoning becomes experience")
+	check(not a.take_off("weapon"), "no room: nothing can be taken off")
+	var l := Adv.Loot.new()
+	l.kind = "gear"
+	l.gear = item("knives")
+	l.pos = a.p.pos
+	a.loot.assign([l])
+	a.mobs.clear()
+	press(a, [], 60)
+	var said := a.events.filter(func(x: Dictionary) -> bool: return x["k"] == "full").size()
+	check(a.loot.size() == 1 and said == 1, "it stays on the ground and says so once")
+	a.scrap(0)
+	press(a, [], 5)
+	check(a.loot.is_empty() and a.bag.back()["k"] == "knives", "and is picked up once there is room")
+	a.bag = [item("salt", 3.0), item("salt", 14.0), item("salt", 12.0), item("fork"), item("cheese", 2.0)]
+	a.tidy()
+	check(a.gear["salt"]["v"] == 14.0 and a.gear["cheese"]["v"] == 2.0 and a.bag.size() == 1 and a.bag[0]["k"] == "fork", "tidying wears the best seasonings and keeps weapons")
+	var b := Adv.new("nugget", 2)
+	b.from_dict(JSON.parse_string(JSON.stringify(a.to_dict())))
+	check(b.gear == a.gear and b.bag == a.bag and b.moves == a.moves, "weapon and bag survive a save")
+	b.from_dict({"gear": {"weapon": {"k": "laser"}, "salt": 3}, "bag": [null, {"k": "?"}]})
+	check(b.gear.is_empty() and b.bag.is_empty(), "unknown things in a save are dropped")
+	var hits := []
+	for w in ["", "spatula"]:
+		b = lab("nugget", "giant", 2.0)
+		if w != "":
+			b.gear["weapon"] = item(w, 0.0)
+			b._arm()
+		var full: float = b.mobs[0].poise
+		b.rng.seed = 5
+		b._strike(b.mobs[0], b.moves["H"], Vector2(1, 0))
+		hits.append(full - b.mobs[0].poise)
+	check(hits[1] > hits[0] * 1.5, "the spatula staggers big ones sooner")
+	b = Adv.new("nugget", 4)
+	b.kills = 7
+	var foe: Adv.Mob = b.mobs[0]
+	foe.hp = 0
+	b._kill(foe, Vector2(1, 0))
+	check(b._has_weapon(), "a weapon drops by the eighth monster")
+
+
+func play(ch: String, skill: int, s: int, st := 0, weapon := "") -> void:
 	var a := Adv.new(ch, s)
 	if st == 1:  # what a player typically brings from stage 1
 		a.from_dict({"lv": 9, "points": 16, "progress": [4, 0], "stage": 1, "gear": {"salt": {"k": "salt", "lv": 6, "rare": 1, "v": 10.0}, "cheese": {"k": "cheese", "lv": 5, "rare": 1, "v": 9.5}}})
 	if st == 2:
 		a.from_dict({"lv": 16, "points": 30, "progress": [4, 4, 0], "stage": 2, "gear": {"salt": {"k": "salt", "lv": 14, "rare": 1, "v": 17.0}, "cheese": {"k": "cheese", "lv": 13, "rare": 1, "v": 16.0}, "pepper": {"k": "pepper", "lv": 12, "rare": 1, "v": 15.0}}})
 	var bot := AdvBot.new(skill, s)
+	if weapon != "":
+		a.gear["weapon"] = {"k": weapon, "lv": 1, "rare": 1, "v": [4.0, 7.0, 10.0][st]}
+		a._refit()
+		a._arm()
+		bot.keep_weapon = true
 	var log := []
 	var boss_deaths := 0
 	var ouch := 0
@@ -292,4 +394,4 @@ func play(ch: String, skill: int, s: int, st := 0) -> void:
 		for m in a.mobs:
 			if m.pos.distance_to(a.p.pos) < 40.0:
 				print("    ", m.kind, " ", m.pos, " y ", m.y, " ", m.state, " ", m.act, " t ", m.t, "/", m.dur, " hp ", m.hp, "/", m.max_hp, " juggle ", m.juggle, " shell ", m.shell)
-	check(a.quest == 4, "%s skill %d seed %d: %s | hurt %d deaths %d (boss %d) kills %d best %d hp %d x%.2f gear %d" % [ch, skill, s, ", ".join(log), ouch, a.deaths, boss_deaths, a.kills, a.best, a.p.max_hp, a.power(), a.gear.size()])
+	check(a.quest == 4, "%s skill %d seed %d: %s | hurt %d deaths %d (boss %d) kills %d best %d hp %d x%.2f gear %d %s" % [ch + (" " + weapon if weapon != "" else ""), skill, s, ", ".join(log), ouch, a.deaths, boss_deaths, a.kills, a.best, a.p.max_hp, a.power(), a.gear.size(), a.gear.get("weapon", {}).get("k", "-")])
